@@ -284,7 +284,7 @@
 (defmethod move-selection-bpf ((self bpcPanel) x y)
   (move-points-in-bpf (currentbpf self) (get-real-selection-list self) x y)) ;  (slot-value self 'selection?) x y))
 
-
+#|
 (defmethod handle-key-event ((self bpcPanel) char)
   (let ((myobj (get-bpf-obj self)))
     (case char
@@ -294,6 +294,11 @@
        (let ((new-color (om-choose-color-dialog :color (bpfcolor (currentbpf self)))))
          (when new-color
            (fill-bpf-with-color self new-color))))
+      (#\a 
+       (when (multibpf? (editor self))
+         (show-all-bpfs self myobj)
+         (update-panel self)
+         ))
       (#\n 
        (when (multibpf? (editor self))
          (let ((new-name (om-get-user-string "Object name:" :initial-string (get-name (currentbpf self)))))
@@ -355,8 +360,20 @@
                    (om-set-check-box item t)
                    (om-invalidate-view self t)))
                )))
+      ;;;;;;;;;;;;;;;;;;;;;;;;;;;
+      (#\1
+       (bpfscaleeditor self))
+      (#\2
+       (bpfoffseteditor self))
+      (#\3
+       (bpfstretcheditor self))
+      ;;;;;;;;;;;;;;;;;;;;;;;;;;;;
       (:om-key-tab (when (multibpf? (om-view-container self))
                      (setf (currentbpf self) (nth (mod (+ (position (currentbpf self) (bpf-list myobj)) 1)
+                                                       (length (bpf-list myobj))) (bpf-list myobj)))
+                     (om-invalidate-view (om-view-container self) t)))
+      (:om-key-esc (when (multibpf? (om-view-container self))
+                     (setf (currentbpf self) (nth (mod (- (position (currentbpf self) (bpf-list myobj)) 1)
                                                        (length (bpf-list myobj))) (bpf-list myobj)))
                      (om-invalidate-view (om-view-container self) t)))
       (:om-key-delete (cond
@@ -428,7 +445,7 @@
                       (move-bpf-in-x-y (currentbpf self) (* -1 (zoom (rulerx self)))0 )
                       (update-panel self t))
                      (t (om-beep)))))))
-  
+|#
 
 
 ;WARNING: other method defined for same class in projects/space/3D/traject-editor.lisp

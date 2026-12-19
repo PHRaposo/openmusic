@@ -420,14 +420,33 @@ For more info, see omquantify help."
     (list durs chords)))
 
 
+(defmethod filtertreequant ((tree list) (places list) &optional (mode 'rests))
+ "for post-kant"
+  (setf *tree-index-count* -1)
+  (let* ((liste (if (typep tree 'voice) (tree tree) 
+                  (tree (make-instance 'voice :tree tree))))
+         (tree2obj (trans-tree liste))
+         (tree2o-index (trans-note-index tree2obj))
+         (tree2objclean (remove-if 'numberp (flat tree2obj)))
+         (treeobjinverted 
+          (case mode
+            (rests (transform-notes-flt tree2objclean places ))
+            (ties (transform-notes-flt1 tree2objclean places )))))
+    ;(reducetree 
+     (correct-floats
+      (trans-obj tree2obj))
+   ; )
+  ))
+
 
 (defmethod post-kant ((self voice))
   (let* ((chords (get-real-chords self))
          (pos (remove nil 
                       (loop for i in chords
                             for n from 0 to (length chords)
-                            collect (if (= 0 (car (lmidic i))) n))))
-         (tree (filtertree (remove-tree-graces (tree self)) pos))
+                            collect (if (= 0 (car (lmidic i))) n))));c'est la qui vire les rests!
+        ;(tree (remove-tree-graces (tree self)))
+         (tree (filtertreequant (remove-tree-graces (tree self)) pos))
          (vx1
           (make-instance 'voice 
                          :tree tree
@@ -443,7 +462,6 @@ For more info, see omquantify help."
                  (progn 
                    (push n gnpos)
                    (push (1- (length i)) gnnum))))
-         
     (loop for i in gnpos
           for n in gnnum
           do (setf (gnotes (nth i chrd2))
@@ -454,6 +472,40 @@ For more info, see omquantify help."
     ;(add-grace-notes vx1 gnpos (loop for i in gnnum collect (repeat-n 6000 i)))
     (make-instance 'voice :tree (tree vx1) :tempo (tempo self))
     ))
+
+
+(defun restore-quantified-events (tree rest-positions grace-positions)
+  "Restore rests and insert grace notes using the original attack indices.
+Continuations do not consume an index. Repeated grace positions represent
+multiple grace notes before the same event."
+  (let ((index 0)
+        (rest-p nil)
+        (graces (copy-list grace-positions)))
+    (labels ((take-graces ()
+               (loop while (and graces (= (first graces) index))
+                     collect (progn (pop graces) 0)))
+             (walk-event (event)
+               (cond ((consp event)
+                      (list (walk-group event)))
+                     ((and (integerp event) (plusp event))
+                      (let ((prefix (take-graces)))
+                        (setf rest-p (member index rest-positions))
+                        (incf index)
+                        (append prefix (list (if rest-p (- event) event)))))
+                     ((and (floatp event) (plusp event))
+                      (list (if rest-p (round (- event)) event)))
+                     ((minusp event)
+                      (setf rest-p nil)
+                      (append (take-graces) (list event)))
+                     (t (list event))))
+             (walk-group (group)
+               (list (first group)
+                     (mapcan #'walk-event (second group)))))
+      (let ((result (walk-group tree)))
+        ;; Terminal after-graces are not yet supported by voice initialization.
+        (when graces
+          (warn "Unprocessed grace-note positions: ~S" graces))
+        (format-grace-notes result)))))
 
 
 (defmethod! omg-quantify  ((self list) (tempi t) (measures list)
@@ -469,22 +521,25 @@ divisions" "grace-notes?"
             "precission")
    :doc "Same as omquantify but displays gracenotes.
 For more info, see omquantify help."
-   (let* ((pre (pre-kant self))
-          (durs (car pre))
-          (chords (second pre))
+   (let* ((durs (om-abs self))
           (tree (omquantify durs tempi measures max/ forbid offset precis))
-          (graces (get-n-grace durs tempi measures max/ forbid offset precis))
-          (lgt (length graces))
-          (pos (om- graces (arithm-ser 0 lgt 1)))
-          (ins (insert-graces tree pos (repeat-n 1 lgt)))
-          (format (format-grace-notes ins))
-          (voice (make-instance 'voice 
-                                :tree format
-                                :tempo tempi
-                                :chords chords))
-          (post (post-kant voice)))
-     (tree post)))
-          
+          (discarded (get-n-grace durs tempi measures max/ forbid offset precis))
+          (rest-positions nil)
+          (grace-positions nil)
+          (position 0))
+     ;; Discarded rests affect indexing but must not become grace notes.
+     (loop for duration in self
+           for index from 0
+           do (cond ((member index discarded)
+                     (when (plusp duration)
+                       (push position grace-positions)))
+                    (t (when (minusp duration)
+                         (push position rest-positions))
+                       (incf position))))
+     (restore-quantified-events tree
+                                (nreverse rest-positions)
+                                (nreverse grace-positions))))
+
 
 ;;; VOICE => VOICE
 
